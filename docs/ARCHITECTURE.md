@@ -6,6 +6,6 @@ TerminalAdapter共通境界：start(session_id), execute(command), resize(cols, 
 Proxmox上の専用VMにDocker Engineを配置する案。ユーザーごとに独立した使い捨て環境、CPU/RAM/PID/時間制限、非root、capabilities削減、seccomp/AppArmor、ホストマウント禁止、ネットワーク制限、セッション破棄。コンテナのみを強固な境界とみなさず、脅威モデルを検証する。既存Cloudflare Tunnel/Nginxを利用可能だが公開はWeb入口のみ。Docker API/SSH/内部実行APIは非公開。ホストや家庭内LANへのアクセスを遮断する。
 ## ミッション定義例
 ```json
-{"id":"linux-log-001","title":"不審なアクセスを特定せよ","category":"linux","difficulty":1,"environment":{"type":"simulator","profile":"debian-basic"},"time_limit":300,"xp_reward":100,"objectives":[{"id":"obj-001","type":"file_exists","config":{"path":"/var/log/auth.log"}},{"id":"obj-002","type":"answer_match","config":{"answer_key":"suspicious_ip","expected_value":"192.0.2.50"}}],"hints":[{"level":1,"content":"認証関連のログを探そう"},{"level":2,"content":"失敗した認証を調べよう"}]}
+{"id":"linux-log-001","title":"不審なアクセスを特定せよ","category":"linux","difficulty":1,"environment":{"type":"simulator","profile":"ubuntu-basic"},"time_limit":300,"xp_reward":100,"objectives":[{"id":"obj-001","type":"file_exists","config":{"path":"/var/log/auth.log"}},{"id":"obj-002","type":"answer_match","config":{"answer_key":"suspicious_ip","expected_value":"192.0.2.50"}}],"hints":[{"level":1,"content":"認証関連のログを探そう"},{"level":2,"content":"失敗した認証を調べよう"}]}
 ```
 条件候補：command_executed, file_exists, file_content, permission_check, process_state, network_state, answer_match。正解はサーバー側で保持。

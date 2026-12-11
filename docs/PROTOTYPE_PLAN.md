@@ -13,15 +13,18 @@ Ubuntuベースの疑似Linuxで、初出勤からログ調査までをブラウ
 
 ### 作業0　通信と復元の仕様を合意する
 
-以下は並行開発に入る前のレビュー案。HTTPでJSONを交換し、採用後は下表の例を画面の固定データとバックエンドの契約テストで共有する。教材の依頼文・欄・ヒントは missionId で画面の教材データを参照する。
+以下は並行開発に入る前のレビュー案。HTTPでJSONを交換し、採用後は共有JSON例を画面の固定データとバックエンドの契約テストで共有する。教材の依頼文・欄・ヒントは missionId で画面の教材データを参照する。
 
-| 操作 | 要求例 | 成功応答例 | エラー例 |
-|---|---|---|---|
-| 開始 POST /plays | `{"missionId":"01"}` | 201 `{"playId":"p1","missionId":"01","status":"IN_PROGRESS","cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` | 未知の任務に404 `{"error":"mission_not_found"}` |
-| 入力 POST /plays/p1/commands | `{"input":"pwd"}` | 200 `{"stdout":"/home/trainee\n","stderr":"","exitCode":0,"cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` | 未知のコマンド foo に200 `{"stdout":"","stderr":"foo: command not found\n","exitCode":127,"cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` |
-| 報告 POST /plays/p1/reports | `{"account":"trainee","startPath":"/home/trainee"}` | 200 `{"status":"COMPLETED","explanation":"whoami は現在のユーザー名、pwd は現在位置を表示します。"}` | startPath が ~ なら200 `{"status":"IN_PROGRESS","fieldErrors":{"startPath":"絶対パス（/ から始まる形）で入力してください"}}` |
-| 復元 GET /plays/p1 | 本文なし | 200。進行中は開始時と同じ形で現在値を返す。完了済みは status を COMPLETED とし explanation を加える | 404 `{"error":"play_not_found"}` |
-| リセット POST /plays/p1/reset | `{}` | 200 `{"playId":"p1","missionId":"01","status":"IN_PROGRESS","cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` | 404 `{"error":"play_not_found"}` |
+[共有JSON例](prototype-api-examples.json)を操作順に読み、画面の固定応答とバックエンドの契約テストで使う。各シナリオは独立し、request が要求、response.status がHTTPステータス、response.body が応答本文を表す。GETには要求本文を付けない。開始応答の playId は例示値で、結合テストではサーバーが実際に発行した値を以降のURLと期待値に使う。例に含まれる提出値や解説は開発用データとして扱い、JSON全体をプレイヤー向け画面に配信しない。
+
+| シナリオ | 主な確認点 |
+|---|---|
+| mission-01 | 開始、pwd、未知のコマンド、絶対パスの形式エラー、正答の再提出 |
+| mission-02 | 移動後の現在位置とプロンプトの復元、完了後のリセット |
+| mission-03 | パイプ出力の改行、処理名の報告、完了状態の復元 |
+| unknown-ids | 未知の任務やプレイへの404応答 |
+
+3件とも完了応答を再提出時と比較し、完了後のGETで同じ解説を返すことを確認する。完了記録が1件だけであることはバックエンド側でも検証する。任務02の報告欄キーは service、03は operation とする案。解説文は応答例として短縮している。
 
 サーバーが推測困難なプレイIDを発行し、画面は /play/<id> に遷移する（p1 は例示用）。プロンプト文字列はサーバーが仮想環境から組み立てる。完了済みのプレイへの再提出は同じ完了結果を返す。
 

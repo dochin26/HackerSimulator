@@ -1,0 +1,437 @@
+{
+  "mission-01": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays",
+        "body": {
+          "missionId": "01"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "playId": "p1",
+          "missionId": "01",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p1/commands",
+        "body": {
+          "input": "pwd"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "/home/trainee\n",
+          "stderr": "",
+          "exitCode": 0,
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p1/commands",
+        "body": {
+          "input": "foo"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "",
+          "stderr": "foo: command not found\n",
+          "exitCode": 127,
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p1/reports",
+        "body": {
+          "account": "trainee",
+          "startPath": "~"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "IN_PROGRESS",
+          "fieldErrors": {
+            "startPath": "絶対パス（/ から始まる形）で入力してください"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p1/reports",
+        "body": {
+          "account": "trainee",
+          "startPath": "/home/trainee"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "whoami は現在のユーザー名、pwd は現在位置を表示します。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p1/reports",
+        "body": {
+          "account": "trainee",
+          "startPath": "/home/trainee"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "whoami は現在のユーザー名、pwd は現在位置を表示します。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/plays/p1"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p1",
+          "missionId": "01",
+          "status": "COMPLETED",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$",
+          "explanation": "whoami は現在のユーザー名、pwd は現在位置を表示します。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p1/reset",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p1",
+          "missionId": "01",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    }
+  ],
+  "mission-02": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays",
+        "body": {
+          "missionId": "02"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "playId": "p2",
+          "missionId": "02",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p2/commands",
+        "body": {
+          "input": "cd handover"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "",
+          "stderr": "",
+          "exitCode": 0,
+          "cwd": "/home/trainee/handover",
+          "prompt": "trainee@ops-lab:~/handover$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/plays/p2"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p2",
+          "missionId": "02",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee/handover",
+          "prompt": "trainee@ops-lab:~/handover$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p2/commands",
+        "body": {
+          "input": "cat shift.txt"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "本日の監視対象サービス: atlas-sync\n",
+          "stderr": "",
+          "exitCode": 0,
+          "cwd": "/home/trainee/handover",
+          "prompt": "trainee@ops-lab:~/handover$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p2/reports",
+        "body": {
+          "service": "atlas-sync"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "shift.txt に当日の監視対象サービスが記載されています。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p2/reports",
+        "body": {
+          "service": "atlas-sync"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "shift.txt に当日の監視対象サービスが記載されています。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/plays/p2"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p2",
+          "missionId": "02",
+          "status": "COMPLETED",
+          "cwd": "/home/trainee/handover",
+          "prompt": "trainee@ops-lab:~/handover$",
+          "explanation": "shift.txt に当日の監視対象サービスが記載されています。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p2/reset",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p2",
+          "missionId": "02",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    }
+  ],
+  "mission-03": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays",
+        "body": {
+          "missionId": "03"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "playId": "p3",
+          "missionId": "03",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p3/commands",
+        "body": {
+          "input": "tail -n 20 service.log | grep ERROR"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "09:00:12 ERROR atlas-sync operation=import\n",
+          "stderr": "",
+          "exitCode": 0,
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p3/reports",
+        "body": {
+          "operation": "import"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p3/reports",
+        "body": {
+          "operation": "import"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/plays/p3"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p3",
+          "missionId": "03",
+          "status": "COMPLETED",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$",
+          "explanation": "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/p3/reset",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "p3",
+          "missionId": "03",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    }
+  ],
+  "unknown-ids": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays",
+        "body": {
+          "missionId": "unknown"
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": "mission_not_found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/plays/missing"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": "play_not_found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/missing/reset",
+        "body": {}
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": "play_not_found"
+        }
+      }
+    }
+  ]
+}

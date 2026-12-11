@@ -535,6 +535,21 @@
         "method": "POST",
         "path": "/plays/{playId}/reports",
         "body": {
+          "service": 123
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_fields"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/reports",
+        "body": {
           "service": "atlas-sync"
         }
       },
@@ -713,6 +728,44 @@
           "stdout": "09:00:12 ERROR atlas-sync operation=import\n",
           "stderr": "",
           "exitCode": 0,
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/commands",
+        "body": {
+          "input": "grep \"a;b\" service.log"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "",
+          "stderr": "",
+          "exitCode": 1,
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/commands",
+        "body": {
+          "input": "grep 'ERROR"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "",
+          "stderr": "未対応の構文です\n",
+          "exitCode": 2,
           "cwd": "/home/trainee",
           "prompt": "trainee@ops-lab:~$"
         }

@@ -17,10 +17,12 @@ class ContractExamples(unittest.TestCase):
                     status = step["response"]["status"]
                     body = step["response"]["body"]
                     path = request["path"].split("/")
-                    if status == 404:
+                    if scenario == "unknown-ids":
+                        self.assertEqual(status, 404)
                         self.assertEqual(body["error"], "mission_not_found" if len(path) == 2 else "play_not_found")
                         continue
-                    if status == 201:
+                    if len(path) == 2 or (path[-1] == "reset" and states[path[2]]["status"] == "COMPLETED"):
+                        self.assertEqual(status, 201)
                         key = body["playId"]
                         self.assertNotIn(key, states)
                         if len(path) > 2:
@@ -32,27 +34,43 @@ class ContractExamples(unittest.TestCase):
                         continue
                     state = states[path[2]]
                     if request["method"] == "GET":
+                        self.assertEqual(status, 200)
                         self.assertEqual(body, state)
                     elif path[-1] == "reports":
                         keys = {f["key"] for f in state["fields"]}
-                        if keys != set(request["body"]):
+                        values = request["body"]
+                        if keys != set(values) or any(not isinstance(v, str) for v in values.values()):
                             self.assertEqual((status, body), (400, {"error": "invalid_fields"}))
-                        elif state["status"] == "COMPLETED":
+                            continue
+                        self.assertEqual(status, 200)
+                        if state["status"] == "COMPLETED":
                             self.assertEqual(body, {k: state[k] for k in ("status", "explanation")})
                         elif body["status"] == "COMPLETED":
                             state.update(body)
                         else:
+                            self.assertEqual(body["status"], "IN_PROGRESS")
+                            self.assertTrue(body["fieldErrors"])
                             self.assertTrue(set(body["fieldErrors"]) <= keys)
                     elif path[-1] == "commands":
                         if state["status"] == "COMPLETED":
                             self.assertEqual((status, body), (409, {"error": "play_completed"}))
-                        elif body["exitCode"]:
+                            continue
+                        self.assertEqual(status, 200)
+                        if request["body"]["input"] == 'grep "a;b" service.log':
+                            self.assertEqual((body["exitCode"], body["stdout"], body["stderr"]), (1, "", ""))
+                        elif request["body"]["input"] == "grep 'ERROR":
+                            self.assertEqual((body["exitCode"], body["stderr"]), (2, "未対応の構文です\n"))
+                        if body["exitCode"]:
                             self.assertEqual(body["cwd"], state["cwd"])
-                            self.assertTrue(body["stderr"])
+                            self.assertEqual(body["prompt"], state["prompt"])
+                            if request["body"]["input"] != 'grep "a;b" service.log':
+                                self.assertTrue(body["stderr"])
                         else:
                             state.update({k: body[k] for k in ("cwd", "prompt")})
                     else:
                         self.assertEqual(path[-1], "reset")
+                        self.assertEqual(status, 200)
+                        self.assertEqual(state["status"], "IN_PROGRESS")
                         self.assertEqual(body["playId"], state["playId"])
                         self.assertEqual(body["status"], "IN_PROGRESS")
                         states[path[2]] = deepcopy(body)

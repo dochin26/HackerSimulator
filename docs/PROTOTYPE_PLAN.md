@@ -13,19 +13,40 @@ Ubuntuベースの疑似Linuxで、初出勤からログ調査までをブラウ
 
 ### 作業0　通信と復元の仕様を合意する
 
-以下は並行開発に入る前のレビュー案。HTTPでJSONを交換し、採用後は下表の例を画面の固定データとバックエンドの契約テストで共有する。教材の依頼文・欄・ヒントは missionId で画面の教材データを参照する。
+以下は並行開発に入る前のレビュー案。HTTPでJSONを交換し、採用後は共有JSON例を画面の固定データとバックエンドの契約テストで共有する。教材の依頼文・ヒントは missionId で画面の教材データを参照する。
 
-| 操作 | 要求例 | 成功応答例 | エラー例 |
-|---|---|---|---|
-| 開始 POST /plays | `{"missionId":"01"}` | 201 `{"playId":"p1","missionId":"01","status":"IN_PROGRESS","cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` | 未知の任務に404 `{"error":"mission_not_found"}` |
-| 入力 POST /plays/p1/commands | `{"input":"pwd"}` | 200 `{"stdout":"/home/trainee\n","stderr":"","exitCode":0,"cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` | 未知のコマンド foo に200 `{"stdout":"","stderr":"foo: command not found\n","exitCode":127,"cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` |
-| 報告 POST /plays/p1/reports | `{"account":"trainee","startPath":"/home/trainee"}` | 200 `{"status":"COMPLETED","explanation":"whoami は現在のユーザー名、pwd は現在位置を表示します。"}` | startPath が ~ なら200 `{"status":"IN_PROGRESS","fieldErrors":{"startPath":"絶対パス（/ から始まる形）で入力してください"}}` |
-| 復元 GET /plays/p1 | 本文なし | 200。進行中は開始時と同じ形で現在値を返す。完了済みは status を COMPLETED とし explanation を加える | 404 `{"error":"play_not_found"}` |
-| リセット POST /plays/p1/reset | `{}` | 200 `{"playId":"p1","missionId":"01","status":"IN_PROGRESS","cwd":"/home/trainee","prompt":"trainee@ops-lab:~$"}` | 404 `{"error":"play_not_found"}` |
+[共有JSON例](prototype-api-examples.json)を操作順に読み、画面の固定応答とバックエンドの契約テストで使う。各シナリオは独立し、request が要求、response.status がHTTPステータス、response.body が応答本文を表す。GETには要求本文を付けない。201応答で初出の {playId} または {newPlayId} に実際の非空IDを束縛する。後者は前者と異なる値とする。以降の要求パス・期待値はシナリオ内の束縛値で置換する。例に含まれる提出値や解説は開発用データとして扱い、JSON全体をプレイヤー向け画面に配信しない。
 
-サーバーが推測困難なプレイIDを発行し、画面は /play/<id> に遷移する（p1 は例示用）。プロンプト文字列はサーバーが仮想環境から組み立てる。完了済みのプレイへの再提出は同じ完了結果を返す。
+| シナリオ | 主な確認点 |
+|---|---|
+| mission-01 | 開始、pwd、未知のコマンド、絶対パスの形式エラー、正答の再提出 |
+| mission-02 | 移動後の現在位置とプロンプトの復元、完了後のリセット |
+| mission-03 | パイプ出力の改行、処理名の報告、完了状態の復元 |
+| unknown-ids | 未知の任務やプレイへの404応答 |
+
+3件とも完了応答を再提出時と比較し、完了後のGETで同じ解説を返すことを確認する。完了記録が1件だけであることはバックエンド側でも検証する。任務02の報告欄キーは service、03は operation とする案。解説文は応答例として短縮している。
+
+サーバーが推測困難なプレイIDを発行し、画面は /play/<id> に遷移する。プロンプト文字列はサーバーが仮想環境から組み立てる。正しい欄構成で完了後に再提出した場合、値に関係なく保存済みの完了結果を返す。
 
 下書きは画面がプレイID別に localStorage に保存する。同じタブの再読み込みでは、サーバーの現在位置・進行状態と下書きを復元する。端末表示は新しいプロンプトから始め、スクロールバックと↑キーの履歴は空にする。リセット成功時と完了時に下書きを消す。
+
+### 応答型とプレイの寿命（レビュー案）
+
+```ts
+type ReportField = { key: string; label: string }
+type Completed = { status: "COMPLETED"; explanation: string }
+type Play = { playId: string; missionId: string; cwd: string; prompt: string; fields: ReportField[] }
+  & ({ status: "IN_PROGRESS"; explanation?: never } | Completed)
+type CommandResult = { stdout: string; stderr: string; exitCode: number; cwd: string; prompt: string }
+type ReportResult = Completed | { status: "IN_PROGRESS"; fieldErrors: Record<string, string> }
+type ApiError = { error: "invalid_fields" | "play_completed" | "mission_not_found" | "play_not_found" }
+```
+
+サーバー側の任務定義から報告欄のキー・ラベルを fields に投影する。画面は開始・復元時に fields から報告フォームを組み立てる。提出に余分なキー、欠落キー、文字列以外の値がある場合は400。必要な欄がすべてあり、値が空文字・空白だけなら200で欄別に入力を促す。完了済みプレイへのコマンドは409。
+
+進行中のリセットは同じIDで初期化して200を返す。完了後のリセットは同じ任務の新しいプレイを作成して201を返し、画面は新IDのURLへ移動する。元の完了記録は保持する。完了回数はプレイごとに数え、再挑戦時のXP配分は報酬設計時に扱う。
+
+プロトタイプのプレイは単一サーバープロセスのメモリに置く案。ブラウザの再読み込みでは保持し、サーバー再起動後の旧IDは404とする。画面は残った下書きをクリアし、任務を開始し直す導線を表示する。MVPの進捗永続化は別途設計する。
 
 ### 未対応入力の受け入れテスト案
 
@@ -37,7 +58,8 @@ Ubuntuベースの疑似Linuxで、初出勤からログ調査までをブラウ
 | clear、help | 教材で予約した名前には「このコマンドはまだ使えません」、終了コード1 |
 | ls -la、cd - | 「このオプションはまだ使えません」、終了コード2。cd .. と cd ~ はそれぞれ親とホームへ移動できる |
 | cat または grep ERROR（ファイルもパイプ入力もなし） | 「ファイルまたはパイプ入力を指定してください」、終了コード1。対話入力を待たない |
-| リダイレクト、コマンド置換、バッククォート、セミコロン、&& を含む入力 | 評価前に行全体を「未対応の構文です」で拒否し、終了コード2。前半のコマンドも実行しない |
+| 単引用符・二重引用符で囲んだ引数 | 対の引用符を外し、内部を1引数として渡す。内部の空白・記号をシェルとして展開しない。閉じ忘れは構文エラー（終了コード2） |
+| 引用符の外のリダイレクト、コマンド置換、バッククォート、セミコロン、&& を含む入力 | 評価前に行全体を「未対応の構文です」で拒否し、終了コード2。前半のコマンドも実行しない |
 
 安全性テストではホストのプロセス起動・シェル呼び出しをテスト用に監視し、通常入力と未対応構文のどちらでも呼び出しが0回であることを確認する。
 

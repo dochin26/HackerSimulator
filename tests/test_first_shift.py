@@ -11,7 +11,7 @@ class FirstShift(unittest.TestCase):
     def test_live_contract(self):
         examples = json.loads((Path(__file__).resolve().parents[1] / "docs/prototype-api-examples.json").read_text())
         with TestClient(app) as client:
-            for scenario in ("mission-01", "unknown-ids", "invalid-json"):
+            for scenario in ("mission-01", "mission-02", "unknown-ids", "invalid-json"):
                 ids = {}
                 for step in examples[scenario]:
                     req, expected = step["request"], step["response"]
@@ -60,3 +60,12 @@ class FirstShift(unittest.TestCase):
                 for raw in ("[1]", "{", "{}"):
                     r = client.post(path, content=raw, headers={"content-type": "application/json"})
                     self.assertEqual((r.status_code, r.json()), (400, {"error": "invalid_fields"}))
+
+    def test_mission_files_are_isolated(self):
+        play = Play("02")
+        self.assertEqual(run(play, "cat /home/trainee/handover/README.txt"), ("当日の担当は shift.txt を参照", "", 0))
+        for path in ("/etc/passwd", "handover/missing/../shift.txt", "handover/shift.txt/"):
+            self.assertNotEqual(run(play, "cat " + path)[2], 0)
+            self.assertEqual(play.cwd, "/home/trainee")
+        self.assertEqual(run(Play("01"), "ls"), ("", "", 0))
+        self.assertNotEqual(run(Play("01"), "cat handover/shift.txt")[2], 0)

@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from backend.app import app, Play, run
+from backend.app import MISSIONS, app, Play, run
 
 
 class FirstShift(unittest.TestCase):
@@ -69,3 +69,15 @@ class FirstShift(unittest.TestCase):
             self.assertEqual(play.cwd, "/home/trainee")
         self.assertEqual(run(Play("01"), "ls"), ("", "", 0))
         self.assertNotEqual(run(Play("01"), "cat handover/shift.txt")[2], 0)
+
+    def test_public_catalog_matches_playable_missions(self):
+        catalog = Path(__file__).resolve().parents[1] / "missions/catalog.json"
+        self.assertEqual(json.loads(catalog.read_text()).keys(), MISSIONS.keys())
+
+    def test_filesystem_diagnostics(self):
+        play = Play("02")
+        self.assertEqual(run(play, "ls nothing"), ("", "ls: cannot access 'nothing': No such file or directory", 2))
+        listing = "handover:\nREADME.txt\nshift.txt"
+        self.assertEqual(run(play, "ls handover handover"), (listing + "\n\n" + listing, "", 0))
+        self.assertEqual(run(play, "cd ~/nope"), ("", "bash: cd: /home/trainee/nope: No such file or directory", 1))
+        self.assertEqual(play.cwd, "/home/trainee")

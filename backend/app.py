@@ -119,8 +119,6 @@ async def reset(play_id: str, response: Response):
 
 
 def resolve(play, target):
-    if target == "~" or target.startswith("~/"):
-        target = HOME + target[1:]
     if not target:
         raise ValueError("No such file or directory")
     path = "/" if target.startswith("/") else play.cwd
@@ -142,6 +140,8 @@ def filesystem_command(play, cmd, args):
     output, errors = [], []
     tree = play.mission.tree
     for target in args or (["~"] if cmd == "cd" else ["."]):
+        if target == "~" or target.startswith("~/"):
+            target = HOME + target[1:]
         try:
             path = resolve(play, target)
             content = tree[path]
@@ -154,14 +154,21 @@ def filesystem_command(play, cmd, args):
                     raise ValueError("Is a directory")
                 output.append(content)
             elif content is None:
+                if len(args) > 1:
+                    if output:
+                        output.append("")
+                    output.append(f"{target}:")
                 output.extend(sorted(posixpath.basename(k) for k in tree
                                      if k != path and posixpath.dirname(k) == path))
             else:
                 output.append(target)
         except ValueError as error:
-            prefix = "bash: cd" if cmd == "cd" else cmd
-            errors.append(f"{prefix}: {target}: {error}")
-    return "\n".join(output), "\n".join(errors), int(bool(errors))
+            if cmd == "ls":
+                errors.append(f"ls: cannot access '{target}': {error}")
+            else:
+                prefix = "bash: cd" if cmd == "cd" else cmd
+                errors.append(f"{prefix}: {target}: {error}")
+    return "\n".join(output), "\n".join(errors), (2 if cmd == "ls" else 1) if errors else 0
 
 
 def run(play, line):

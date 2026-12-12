@@ -17,6 +17,11 @@ class ContractExamples(unittest.TestCase):
                     status = step["response"]["status"]
                     body = step["response"]["body"]
                     path = request["path"].split("/")
+                    if "rawBody" in request:
+                        with self.assertRaises(json.JSONDecodeError):
+                            json.loads(request["rawBody"])
+                        self.assertEqual((status, body), (400, {"error": "invalid_fields"}))
+                        continue
                     if scenario == "unknown-ids":
                         self.assertEqual(status, 404)
                         self.assertEqual(body["error"], "mission_not_found" if len(path) == 2 else "play_not_found")

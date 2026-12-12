@@ -50,7 +50,7 @@ export default function Console({
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (disabled || !line.trim()) return;
+          if (disabled || !line.length) return;
           const input = line;
           setLine("");
           history.current.push(input);
@@ -86,7 +86,16 @@ export default function Console({
                 e.preventDefault();
                 terminal.current?.reset();
               }
-              if (e.ctrlKey && e.key === "c") setLine("");
+              if (
+                e.ctrlKey &&
+                e.key === "c" &&
+                !disabled &&
+                e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+              ) {
+                e.preventDefault();
+                terminal.current?.writeln(prompt + " " + line + "^C");
+                setLine("");
+              }
             }}
           />
         </label>

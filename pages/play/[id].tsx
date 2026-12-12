@@ -1,3 +1,4 @@
+import { missions } from "../../missions/01";
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -8,11 +9,6 @@ import { api, Play, MissingPlay, CommandResult } from "../../lib/api";
 const Console = dynamic(() => import("../../components/Console"), {
   ssr: false,
 });
-const hints = [
-  "誰として、どこで作業しているかを別々に調べよう。",
-  "whoami でアカウント名を確認しよう。",
-  "勤務開始時の場所で pwd を実行しよう。",
-];
 
 export default function PlayPage() {
   const id = useRouter().query.id;
@@ -78,19 +74,19 @@ function Mission({ id }: { id: string }) {
         {notice && <Link href="/">任務選択へ</Link>}
       </article>
     );
+  const mission = missions[play.missionId];
+  const { hints } = mission;
   const completed = play.status === "COMPLETED";
   return (
     <>
       <small>MISSION CONTROL　/　01</small>
-      <h1>初出勤</h1>
+      <h1>{mission.title}</h1>
       {notice && <p role="alert">{notice}</p>}
       <div className="workspace">
         <section className="panel">
           <h2>Mission Control</h2>
-          <h3>勤務情報の報告</h3>
-          <p>
-            当番表を更新します。端末で現在のアカウントと、勤務開始時の作業ディレクトリを確認して報告してください。
-          </p>
+          <h3>{mission.task}</h3>
+          <p>{mission.description}</p>
           {completed ? (
             <div role="status">
               <h3>任務完了</h3>

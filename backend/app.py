@@ -6,6 +6,7 @@ import shlex
 from dataclasses import dataclass, field
 
 from fastapi import Body, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 app = FastAPI()
@@ -51,6 +52,11 @@ async def api_error(request: Request, error: ApiError):
     return JSONResponse({"error": error.code}, status_code=error.status)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_body(request: Request, error: RequestValidationError):
+    return JSONResponse({"error": "invalid_fields"}, status_code=400)
+
+
 def create():
     play = Play()
     plays[play.id] = play
@@ -65,6 +71,8 @@ def lookup(play_id):
 
 @app.post("/plays", status_code=201)
 async def start(body: dict):
+    if set(body) != {"missionId"} or not isinstance(body["missionId"], str):
+        raise ApiError(400, "invalid_fields")
     if body.get("missionId") != "01":
         raise ApiError(404, "mission_not_found")
     return create()
@@ -86,6 +94,8 @@ async def reset(play_id: str, response: Response):
 
 
 def run(play, line):
+    if not line.isascii():
+        return "", "半角で入力してください（日本語入力がオンになっていませんか？）", 2
     if not line.strip():
         return "", "", 0
     if len(line) > 2048 or not re.fullmatch(r"[\x20-\x7e\t]+", line):
@@ -102,6 +112,10 @@ def run(play, line):
         return (play.cwd if cmd == "pwd" else ACCOUNT), "", 0
     if cmd in ("cd", "ls", "pwd", "whoami") and any(a.startswith("-") for a in args):
         return "", "このオプションはまだ使えません", 2
+    if cmd == "pwd":
+        return play.cwd, "", 0
+    if cmd == "whoami":
+        return "", f"whoami: extra operand '{args[0]}'", 1
     if cmd == "cd":
         if len(args) > 1:
             return "", "cd: too many arguments", 1
@@ -109,8 +123,9 @@ def run(play, line):
         if target == "~" or target.startswith("~/"):
             target = HOME + target[1:]
         path = posixpath.normpath(posixpath.join(play.cwd, target))
+        path = "/" + path.lstrip("/")
         if path not in ("/", "/home", HOME):
-            return "", "cd: No such file or directory", 1
+            return "", f"bash: cd: {target}: No such file or directory", 1
         play.cwd = path
         return "", "", 0
     if (cmd == "cat" and not args) or (cmd == "grep" and len(args) == 1):
@@ -125,7 +140,7 @@ async def command(play_id: str, body: dict):
     play = lookup(play_id)
     if play.completed:
         raise ApiError(409, "play_completed")
-    if not isinstance(body.get("input"), str):
+    if set(body) != {"input"} or not isinstance(body["input"], str):
         raise ApiError(400, "invalid_fields")
     out, err, code = run(play, body["input"])
     return dict(stdout=out + "\n" if out else "", stderr=err + "\n" if err else "",

@@ -34,3 +34,20 @@ test("開始位置を調べ、移動後に復元・訂正して報告する", as
   await expect(page).not.toHaveURL(oldUrl);
   await expect(page.getByLabel("アカウント名")).toHaveValue("");
 });
+
+test("選択中のCtrl+Cで入力を保持し、未選択なら取り消す", async ({
+  page,
+  request,
+}) => {
+  expect((await request.get("/api/openapi.json")).status()).toBe(404);
+  await page.goto("/");
+  await page.getByRole("button", { name: "任務を開始する" }).click();
+  const command = page.getByLabel("コマンド");
+  await command.fill("whoami");
+  await command.press("Control+a");
+  await command.press("Control+c");
+  await expect(command).toHaveValue("whoami");
+  await command.press("End");
+  await command.press("Control+c");
+  await expect(command).toHaveValue("");
+});

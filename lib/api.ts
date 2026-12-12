@@ -1,4 +1,5 @@
 export type Play = {
+  missionId: "01";
   playId: string;
   status: "IN_PROGRESS" | "COMPLETED";
   cwd: string;

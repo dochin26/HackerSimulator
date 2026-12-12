@@ -11,7 +11,7 @@ class FirstShift(unittest.TestCase):
     def test_live_contract(self):
         examples = json.loads((Path(__file__).resolve().parents[1] / "docs/prototype-api-examples.json").read_text())
         with TestClient(app) as client:
-            for scenario in ("mission-01", "unknown-ids"):
+            for scenario in ("mission-01", "unknown-ids", "invalid-json"):
                 ids = {}
                 for step in examples[scenario]:
                     req, expected = step["request"], step["response"]
@@ -19,7 +19,9 @@ class FirstShift(unittest.TestCase):
                     for key, value in ids.items():
                         path = path.replace(key, value)
                     with self.subTest(scenario=scenario, path=path, body=req.get("body")):
-                        response = client.request(req["method"], path, json=req.get("body"))
+                        options = ({"content": req["rawBody"], "headers": {"content-type": "application/json"}}
+                                   if "rawBody" in req else {"json": req.get("body")})
+                        response = client.request(req["method"], path, **options)
                         self.assertEqual(response.status_code, expected["status"])
                         body = dict(expected["body"])
                         key = body.get("playId")
@@ -40,3 +42,21 @@ class FirstShift(unittest.TestCase):
             self.assertEqual(run(play, "whoami")[0], "trainee")
             self.assertEqual(run(play, "cd ..")[2], 0)
             self.assertEqual(run(play, "pwd")[0], "/home")
+
+    def test_beginner_inputs(self):
+        play = Play()
+        for line in ("ｐｗｄ", "pwd　"):
+            self.assertIn("半角", run(play, line)[1])
+        self.assertEqual(run(play, "pwd extra"), (play.cwd, "", 0))
+        self.assertEqual(run(play, "whoami extra"), ("", "whoami: extra operand 'extra'", 1))
+        self.assertIn("/tmp", run(play, "cd /tmp")[1])
+        self.assertEqual(run(play, "cd //")[2], 0)
+        self.assertEqual(play.cwd, "/")
+
+    def test_invalid_payloads(self):
+        with TestClient(app) as client:
+            pid = client.post("/plays", json={"missionId": "01"}).json()["playId"]
+            for path in ("/plays", f"/plays/{pid}/commands", f"/plays/{pid}/reports"):
+                for raw in ("[1]", "{", "{}"):
+                    r = client.post(path, content=raw, headers={"content-type": "application/json"})
+                    self.assertEqual((r.status_code, r.json()), (400, {"error": "invalid_fields"}))

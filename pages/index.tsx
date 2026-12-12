@@ -1,3 +1,4 @@
+import { missions } from "../missions";
 import { useState } from "react";
 import { useRouter } from "next/router";
 import Frame from "../components/Frame";
@@ -7,10 +8,10 @@ export default function Home() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function start() {
+  async function start(missionId: string) {
     setBusy(true);
     try {
-      const play = await api<Play>("", { missionId: "01" });
+      const play = await api<Play>("", { missionId });
       await router.push("/play/" + play.playId);
     } catch {
       setBusy(false);
@@ -18,18 +19,23 @@ export default function Home() {
     }
   }
   return (
-    <Frame>
-      <article className="brief">
-        <small>MISSION CONTROL　/　01</small>
-        <h1>初出勤</h1>
-        <p>
-          セキュリティ運用チームでの最初の勤務です。当番表に登録するアカウントと作業場所を、端末で確認してください。
-        </p>
-        <button onClick={start} disabled={busy}>
-          任務を開始する →
-        </button>
-        <p role="alert">{error}</p>
-      </article>
+    <Frame title="任務選択">
+      <h1>任務選択</h1>
+      {Object.entries(missions).map(([id, mission]) => (
+        <article className="brief" key={id}>
+          <small>MISSION CONTROL　/　{id}</small>
+          <h2>{mission.title}</h2>
+          <p>{mission.description}</p>
+          <button
+            onClick={() => start(id)}
+            disabled={busy}
+            aria-label={mission.title + "を開始する"}
+          >
+            任務を開始する →
+          </button>
+        </article>
+      ))}
+      {error && <p role="alert">{error}</p>}
     </Frame>
   );
 }

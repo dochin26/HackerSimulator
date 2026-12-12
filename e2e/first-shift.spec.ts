@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test("開始位置を調べ、移動後に復元・訂正して報告する", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "任務を開始する" }).click();
+  await page.getByRole("button", { name: "初出勤を開始する" }).click();
   const command = page.getByLabel("コマンド");
   for (const line of ["whoami", "pwd", "cd /"]) {
     await command.fill(line);
@@ -41,7 +41,7 @@ test("選択中のCtrl+Cで入力を保持し、未選択なら取り消す", as
 }) => {
   expect((await request.get("/api/openapi.json")).status()).toBe(404);
   await page.goto("/");
-  await page.getByRole("button", { name: "任務を開始する" }).click();
+  await page.getByRole("button", { name: "初出勤を開始する" }).click();
   const command = page.getByLabel("コマンド");
   await command.fill("whoami");
   await command.press("Control+a");

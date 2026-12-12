@@ -1,1 +1,36 @@
-# HackerSimulator
+# HACKER SIMULATOR
+
+「初出勤」を遊べるローカルプロトタイプ。Python 3.11以降、Node.js 22以降、npmを使用する。
+
+## 起動
+
+リポジトリ直下で依存関係を導入する。
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm ci
+```
+
+2つの端末でそれぞれ以下を起動し、ブラウザで http://127.0.0.1:3000 を開く。
+
+```sh
+.venv/bin/python -m uvicorn backend.app:app --port 8000
+```
+
+```sh
+npm run dev
+```
+
+プレイはAPIプロセスのメモリに保存するため、ブラウザを再読み込みしても再開できる。APIを再起動した場合は任務選択から開始する。
+
+## テスト
+
+```sh
+.venv/bin/python -m unittest
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+ブラウザテストは8000番・3100番ポートに専用サーバーを起動する。手動確認用のサーバーはテスト前に終了する。

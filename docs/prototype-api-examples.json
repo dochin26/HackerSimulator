@@ -984,5 +984,20 @@
         }
       }
     }
+  ],
+  "invalid-json": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays",
+        "rawBody": "{"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_fields"
+        }
+      }
+    }
   ]
 }

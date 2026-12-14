@@ -1,4 +1,4 @@
-"""Single-process, in-memory Ubuntu training environment for the first shift."""
+"""Single-process, in-memory Ubuntu training environment for training missions."""
 import posixpath
 import re
 import secrets
@@ -12,29 +12,54 @@ from fastapi.responses import JSONResponse
 app = FastAPI()
 ACCOUNT = "trainee"
 HOME = "/home/trainee"
-FIELDS = {"account": "アカウント名", "startPath": "開始時の絶対パス"}
-EXPLANATION = "whoami は現在のユーザー名、pwd は現在位置を表示します。"
+BASE_TREE = {"/": None, "/home": None, HOME: None}
+HANDOVER = HOME + "/handover"
+
+
+@dataclass
+class Mission:
+    # Each reporting key maps to its public label and server-side expected value.
+    fields: dict[str, tuple[str, str]]
+    explanation: str
+    tree: dict[str, str | None]
+
+
+MISSIONS = {
+    "01": Mission({"account": ("アカウント名", ACCOUNT), "startPath": ("開始時の絶対パス", HOME)},
+                  "whoami は現在のユーザー名、pwd は現在位置を表示します。", BASE_TREE),
+    "02": Mission({"service": ("サービス名", "atlas-sync")},
+                  "shift.txt に当日の監視対象サービスが記載されています。",
+                  {**BASE_TREE, HANDOVER: None,
+                   HANDOVER + "/README.txt": "当日の担当は shift.txt を参照",
+                   HANDOVER + "/shift.txt": "本日の監視対象サービス: atlas-sync"}),
+}
+
 # Only complete, quoted strings may contain shell punctuation.
 TOKEN = re.compile(r"""(?:[^\s'"\\$;&|`<>()]+|'[^']*'|"[^"]*")+|[ \t]+""")
 
 
 @dataclass
 class Play:
+    mission_id: str = "01"
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     cwd: str = HOME
     completed: bool = False
 
     @property
+    def mission(self):
+        return MISSIONS[self.mission_id]
+
+    @property
     def prompt(self):
-        directory = "~" if self.cwd == HOME else self.cwd
+        directory = "~" + self.cwd[len(HOME):] if self.cwd == HOME or self.cwd.startswith(HOME + "/") else self.cwd
         return f"{ACCOUNT}@ops-lab:{directory}$"
 
     def snapshot(self):
-        result = dict(playId=self.id, missionId="01", cwd=self.cwd, prompt=self.prompt,
-                      fields=[dict(key=k, label=v) for k, v in FIELDS.items()],
+        result = dict(playId=self.id, missionId=self.mission_id, cwd=self.cwd, prompt=self.prompt,
+                      fields=[dict(key=k, label=v) for k, (v, _) in self.mission.fields.items()],
                       status="COMPLETED" if self.completed else "IN_PROGRESS")
         if self.completed:
-            result["explanation"] = EXPLANATION
+            result["explanation"] = self.mission.explanation
         return result
 
 
@@ -57,8 +82,8 @@ async def invalid_body(request: Request, error: RequestValidationError):
     return JSONResponse({"error": "invalid_fields"}, status_code=400)
 
 
-def create():
-    play = Play()
+def create(mission_id):
+    play = Play(mission_id)
     plays[play.id] = play
     return play.snapshot()
 
@@ -73,9 +98,9 @@ def lookup(play_id):
 async def start(body: dict):
     if set(body) != {"missionId"} or not isinstance(body["missionId"], str):
         raise ApiError(400, "invalid_fields")
-    if body.get("missionId") != "01":
+    if body["missionId"] not in MISSIONS:
         raise ApiError(404, "mission_not_found")
-    return create()
+    return create(body["missionId"])
 
 
 @app.get("/plays/{play_id}")
@@ -88,9 +113,62 @@ async def reset(play_id: str, response: Response):
     play = lookup(play_id)
     if play.completed:
         response.status_code = 201
-        return create()
+        return create(play.mission_id)
     play.cwd = HOME
     return play.snapshot()
+
+
+def resolve(play, target):
+    if not target:
+        raise ValueError("No such file or directory")
+    path = "/" if target.startswith("/") else play.cwd
+    for part in target.split("/"):
+        if play.mission.tree[path] is not None:
+            raise ValueError("Not a directory")
+        if part == "..":
+            path = posixpath.dirname(path)
+        elif part not in ("", "."):
+            path = posixpath.join(path, part)
+            if path not in play.mission.tree:
+                raise ValueError("No such file or directory")
+    return path
+
+
+def filesystem_command(play, cmd, args):
+    if cmd == "cd" and len(args) > 1:
+        return "", "cd: too many arguments", 1
+    output, errors = [], []
+    tree = play.mission.tree
+    for target in args or (["~"] if cmd == "cd" else ["."]):
+        if target == "~" or target.startswith("~/"):
+            target = HOME + target[1:]
+        try:
+            path = resolve(play, target)
+            content = tree[path]
+            if cmd == "cd":
+                if content is not None:
+                    raise ValueError("Not a directory")
+                play.cwd = path
+            elif cmd == "cat":
+                if content is None:
+                    raise ValueError("Is a directory")
+                output.append(content)
+            elif content is None:
+                if len(args) > 1:
+                    if output:
+                        output.append("")
+                    output.append(f"{target}:")
+                output.extend(sorted(posixpath.basename(k) for k in tree
+                                     if k != path and posixpath.dirname(k) == path))
+            else:
+                output.append(target)
+        except ValueError as error:
+            if cmd == "ls":
+                errors.append(f"ls: cannot access '{target}': {error}")
+            else:
+                prefix = "bash: cd" if cmd == "cd" else cmd
+                errors.append(f"{prefix}: {target}: {error}")
+    return "\n".join(output), "\n".join(errors), (2 if cmd == "ls" else 1) if errors else 0
 
 
 def run(play, line):
@@ -110,24 +188,14 @@ def run(play, line):
     cmd, *args = shlex.split(line)
     if cmd in ("pwd", "whoami") and not args:
         return (play.cwd if cmd == "pwd" else ACCOUNT), "", 0
-    if cmd in ("cd", "ls", "pwd", "whoami") and any(a.startswith("-") for a in args):
+    if cmd in ("cd", "ls", "cat", "pwd", "whoami") and any(a.startswith("-") for a in args):
         return "", "このオプションはまだ使えません", 2
     if cmd == "pwd":
         return play.cwd, "", 0
     if cmd == "whoami":
         return "", f"whoami: extra operand '{args[0]}'", 1
-    if cmd == "cd":
-        if len(args) > 1:
-            return "", "cd: too many arguments", 1
-        target = args[0] if args else "~"
-        if target == "~" or target.startswith("~/"):
-            target = HOME + target[1:]
-        path = posixpath.normpath(posixpath.join(play.cwd, target))
-        path = "/" + path.lstrip("/")
-        if path not in ("/", "/home", HOME):
-            return "", f"bash: cd: {target}: No such file or directory", 1
-        play.cwd = path
-        return "", "", 0
+    if cmd in ("cd", "ls", "cat") and (cmd != "cat" or args):
+        return filesystem_command(play, cmd, args)
     if (cmd == "cat" and not args) or (cmd == "grep" and len(args) == 1):
         return "", "ファイルまたはパイプ入力を指定してください", 1
     if cmd in ("clear", "help", "ls", "cat", "tail", "grep", "pwd", "whoami"):
@@ -150,11 +218,11 @@ async def command(play_id: str, body: dict):
 @app.post("/plays/{play_id}/reports")
 async def report(play_id: str, body: object = Body(...)):
     play = lookup(play_id)
-    if not isinstance(body, dict) or body.keys() != FIELDS.keys() or not all(isinstance(v, str) for v in body.values()):
+    if not isinstance(body, dict) or body.keys() != play.mission.fields.keys() or not all(isinstance(v, str) for v in body.values()):
         raise ApiError(400, "invalid_fields")
     if not play.completed:
         errors = {}
-        for key, expected in (("account", ACCOUNT), ("startPath", HOME)):
+        for key, (_, expected) in play.mission.fields.items():
             value = body[key].strip()
             if not value:
                 errors[key] = "入力してください"
@@ -165,4 +233,4 @@ async def report(play_id: str, body: object = Body(...)):
         if errors:
             return dict(status="IN_PROGRESS", fieldErrors=errors)
         play.completed = True
-    return dict(status="COMPLETED", explanation=EXPLANATION)
+    return dict(status="COMPLETED", explanation=play.mission.explanation)

@@ -1,4 +1,4 @@
-import { missions } from "../../missions/01";
+import { missions } from "../../missions";
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -12,8 +12,12 @@ const Console = dynamic(() => import("../../components/Console"), {
 
 export default function PlayPage() {
   const id = useRouter().query.id;
-  return (
-    <Frame>{typeof id === "string" && <Mission key={id} id={id} />}</Frame>
+  return typeof id === "string" ? (
+    <Mission key={id} id={id} />
+  ) : (
+    <Frame title="任務">
+      <p>読み込み中…</p>
+    </Frame>
   );
 }
 function Mission({ id }: { id: string }) {
@@ -69,17 +73,19 @@ function Mission({ id }: { id: string }) {
   }
   if (!play)
     return (
-      <article className="brief">
-        <p>{notice || "任務を読み込み中…"}</p>
-        {notice && <Link href="/">任務選択へ</Link>}
-      </article>
+      <Frame title="任務">
+        <article className="brief">
+          <p>{notice || "任務を読み込み中…"}</p>
+          {notice && <Link href="/">任務選択へ</Link>}
+        </article>
+      </Frame>
     );
   const mission = missions[play.missionId];
   const { hints } = mission;
   const completed = play.status === "COMPLETED";
   return (
-    <>
-      <small>MISSION CONTROL　/　01</small>
+    <Frame title={mission.title}>
+      <small>MISSION CONTROL　/　{play.missionId}</small>
       <h1>{mission.title}</h1>
       {notice && <p role="alert">{notice}</p>}
       <div className="workspace">
@@ -198,6 +204,6 @@ function Mission({ id }: { id: string }) {
           {completed ? "再挑戦する" : "リセット"}
         </button>
       </footer>
-    </>
+    </Frame>
   );
 }

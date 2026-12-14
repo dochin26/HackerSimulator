@@ -1,5 +1,6 @@
+import type { MissionId } from "../missions";
 export type Play = {
-  missionId: "01";
+  missionId: MissionId;
   playId: string;
   status: "IN_PROGRESS" | "COMPLETED";
   cwd: string;

@@ -11,7 +11,7 @@ class FirstShift(unittest.TestCase):
     def test_live_contract(self):
         examples = json.loads((Path(__file__).resolve().parents[1] / "docs/prototype-api-examples.json").read_text())
         with TestClient(app) as client:
-            for scenario in ("mission-01", "mission-02", "unknown-ids", "invalid-json"):
+            for scenario in ("mission-01", "mission-02", "mission-03", "unknown-ids", "invalid-json"):
                 ids = {}
                 for step in examples[scenario]:
                     req, expected = step["request"], step["response"]

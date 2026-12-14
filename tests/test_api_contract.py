@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from backend.app import MISSIONS, app, Play, run
 
 
-class FirstShift(unittest.TestCase):
+class ApiContract(unittest.TestCase):
     def test_live_contract(self):
         examples = json.loads((Path(__file__).resolve().parents[1] / "docs/prototype-api-examples.json").read_text())
         with TestClient(app) as client:

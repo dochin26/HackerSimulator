@@ -146,14 +146,17 @@ def resolve(play, target):
     return path
 
 
+def expand_home(target):
+    return HOME + target[1:] if target == "~" or target.startswith("~/") else target
+
+
 def filesystem_command(play, cmd, args):
     if cmd == "cd" and len(args) > 1:
         return "", "cd: too many arguments", 1
     output, errors = [], []
     tree = play.mission.tree
     for target in args or (["~"] if cmd == "cd" else ["."]):
-        if target == "~" or target.startswith("~/"):
-            target = HOME + target[1:]
+        target = expand_home(target)
         try:
             path = resolve(play, target)
             content = tree[path]
@@ -224,23 +227,35 @@ def filter_lines(play, cmd, args, stdin):
     count = 10
     if cmd == "tail" and args and args[0].startswith("-"):
         option = args.pop(0)
-        if option == "-n" and args:
-            number = args.pop(0)
+        if option == "-n":
+            number = args.pop(0) if args else ""
+        elif option.startswith("-n"):
+            number = option[2:]
+        elif option[1:].isdecimal():
+            number = option[1:]
         else:
-            number = option.removeprefix("-").removeprefix("n")
-        if not number.isdecimal():
             return "", "このオプションはまだ使えません", 2
+        if not number.isdecimal():
+            return "", "行数を数字で指定してください", 2
         count = int(number)
     if cmd == "grep":
-        if not args or args[0].startswith("-"):
+        if not args:
             return "", "検索する文字列を指定してください", 2
+        if args[0].startswith("-"):
+            return "", "このオプションはまだ使えません", 2
         pattern = args.pop(0)
     if len(args) > 1:
         return "", "ファイルは1件指定してください", 2
     if args:
-        stdin, error, code = filesystem_command(play, "cat", args)
-        if code:
-            return "", cmd + error.removeprefix("cat"), 2 if cmd == "grep" else 1
+        target = expand_home(args[0])
+        try:
+            stdin = play.mission.tree[resolve(play, target)]
+            if stdin is None:
+                raise ValueError("Is a directory")
+        except ValueError as error:
+            if cmd == "tail":
+                return "", f"tail: cannot open '{target}' for reading: {error}", 1
+            return "", f"grep: {target}: {error}", 2
     if stdin is None:
         return "", "ファイルまたはパイプ入力を指定してください", 1
     lines = stdin.splitlines()
@@ -268,7 +283,7 @@ def execute(play, words, stdin):
         return filesystem_command(play, cmd, args)
     if cmd == "cat" and not args:
         return "", "ファイルまたはパイプ入力を指定してください", 1
-    if cmd in ("clear", "help"):
+    if cmd in ("clear", "help", "head", "less", "more", "wc", "sort", "uniq", "echo", "vi", "nano"):
         return "", "このコマンドはまだ使えません", 1
     return "", f"{cmd}: command not found", 127
 

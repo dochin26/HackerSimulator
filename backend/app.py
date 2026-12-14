@@ -3,7 +3,7 @@ import posixpath
 import re
 import secrets
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from fastapi import Body, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +24,15 @@ class Mission:
     tree: dict[str, str | None]
 
 
+def service_log():
+    records = []
+    for second in range(1, 25):
+        operation = {4: "rotate", 12: "import"}.get(second, "heartbeat")
+        level = "INFO" if operation == "heartbeat" else "ERROR"
+        records.append(f"09:00:{second:02} {level} atlas-sync operation={operation}")
+    return "\n".join(records)
+
+
 MISSIONS = {
     "01": Mission({"account": ("アカウント名", ACCOUNT), "startPath": ("開始時の絶対パス", HOME)},
                   "whoami は現在のユーザー名、pwd は現在位置を表示します。", BASE_TREE),
@@ -32,6 +41,9 @@ MISSIONS = {
                   {**BASE_TREE, HANDOVER: None,
                    HANDOVER + "/README.txt": "当日の担当は shift.txt を参照",
                    HANDOVER + "/shift.txt": "本日の監視対象サービス: atlas-sync"}),
+    "03": Mission({"operation": ("operation の値", "import")},
+                  "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。",
+                  {**BASE_TREE, HOME + "/service.log": service_log()}),
 }
 
 # Only complete, quoted strings may contain shell punctuation.
@@ -134,14 +146,17 @@ def resolve(play, target):
     return path
 
 
+def expand_home(target):
+    return HOME + target[1:] if target == "~" or target.startswith("~/") else target
+
+
 def filesystem_command(play, cmd, args):
     if cmd == "cd" and len(args) > 1:
         return "", "cd: too many arguments", 1
     output, errors = [], []
     tree = play.mission.tree
     for target in args or (["~"] if cmd == "cd" else ["."]):
-        if target == "~" or target.startswith("~/"):
-            target = HOME + target[1:]
+        target = expand_home(target)
         try:
             path = resolve(play, target)
             content = tree[path]
@@ -178,14 +193,84 @@ def run(play, line):
         return "", "", 0
     if len(line) > 2048 or not re.fullmatch(r"[\x20-\x7e\t]+", line):
         return "", "未対応の構文です", 2
-    # Scan from the current position. Never skip over unsupported syntax.
-    pos = 0
+    segments = []
+    start = pos = 0
     while pos < len(line):
+        if line[pos] == "|":
+            segments.append(line[start:pos])
+            pos += 1
+            start = pos
+            continue
         match = TOKEN.match(line, pos)
         if not match:
             return "", "未対応の構文です", 2
         pos = match.end()
-    cmd, *args = shlex.split(line)
+    segments.append(line[start:])
+    try:
+        stages = [shlex.split(segment) for segment in segments]
+    except ValueError:
+        return "", "未対応の構文です", 2
+    if not all(stages):
+        return "", "未対応の構文です", 2
+
+    stdout = None
+    errors = []
+    for words in stages:
+        environment = play if len(stages) == 1 else replace(play)
+        stdout, stderr, code = execute(environment, words, stdout)
+        if stderr:
+            errors.append(stderr)
+    return stdout, "\n".join(errors), code
+
+
+def filter_lines(play, cmd, args, stdin):
+    count = 10
+    if cmd == "tail" and args and args[0].startswith("-"):
+        option = args.pop(0)
+        if option == "-n":
+            number = args.pop(0) if args else ""
+        elif option.startswith("-n"):
+            number = option[2:]
+        elif option[1:].isdecimal():
+            number = option[1:]
+        else:
+            return "", "このオプションはまだ使えません", 2
+        if not number.isdecimal():
+            return "", "行数を数字で指定してください", 2
+        count = int(number)
+    if cmd == "grep":
+        if not args:
+            return "", "検索する文字列を指定してください", 2
+        if args[0].startswith("-"):
+            return "", "このオプションはまだ使えません", 2
+        pattern = args.pop(0)
+    if len(args) > 1:
+        return "", "ファイルは1件指定してください", 2
+    if args:
+        target = expand_home(args[0])
+        try:
+            stdin = play.mission.tree[resolve(play, target)]
+            if stdin is None:
+                raise ValueError("Is a directory")
+        except ValueError as error:
+            if cmd == "tail":
+                return "", f"tail: cannot open '{target}' for reading: {error}", 1
+            return "", f"grep: {target}: {error}", 2
+    if stdin is None:
+        return "", "ファイルまたはパイプ入力を指定してください", 1
+    lines = stdin.splitlines()
+    if cmd == "tail":
+        return "\n".join(lines[-count:] if count else []), "", 0
+    matches = [line for line in lines if pattern in line]
+    return "\n".join(matches), "", 0 if matches else 1
+
+
+def execute(play, words, stdin):
+    cmd, *args = words
+    if cmd in ("tail", "grep"):
+        return filter_lines(play, cmd, args, stdin)
+    if cmd == "cat" and not args and stdin is not None:
+        return stdin, "", 0
     if cmd in ("pwd", "whoami") and not args:
         return (play.cwd if cmd == "pwd" else ACCOUNT), "", 0
     if cmd in ("cd", "ls", "cat", "pwd", "whoami") and any(a.startswith("-") for a in args):
@@ -196,9 +281,9 @@ def run(play, line):
         return "", f"whoami: extra operand '{args[0]}'", 1
     if cmd in ("cd", "ls", "cat") and (cmd != "cat" or args):
         return filesystem_command(play, cmd, args)
-    if (cmd == "cat" and not args) or (cmd == "grep" and len(args) == 1):
+    if cmd == "cat" and not args:
         return "", "ファイルまたはパイプ入力を指定してください", 1
-    if cmd in ("clear", "help", "ls", "cat", "tail", "grep", "pwd", "whoami"):
+    if cmd in ("clear", "help", "head", "less", "more", "wc", "sort", "uniq", "echo", "vi", "nano"):
         return "", "このコマンドはまだ使えません", 1
     return "", f"{cmd}: command not found", 127
 

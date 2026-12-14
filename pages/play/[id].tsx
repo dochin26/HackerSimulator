@@ -97,6 +97,7 @@ function Mission({ id }: { id: string }) {
             <div role="status">
               <h3>任務完了</h3>
               <p>{play.explanation}</p>
+              {"debrief" in mission && <p>{mission.debrief}</p>}
             </div>
           ) : (
             <form

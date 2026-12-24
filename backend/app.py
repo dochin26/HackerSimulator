@@ -3,6 +3,7 @@ import posixpath
 import re
 import secrets
 import shlex
+import stat
 from dataclasses import dataclass, field, replace
 
 from fastapi import Body, FastAPI, Request, Response
@@ -16,12 +17,25 @@ BASE_TREE = {"/": None, "/home": None, HOME: None}
 HANDOVER = HOME + "/handover"
 
 
+SHIFT = HANDOVER + "/shift.txt"
+HANDOVER_TREE = {**BASE_TREE, HANDOVER: None,
+                   HANDOVER + "/README.txt": "当日の担当は shift.txt を参照",
+                   HANDOVER + "/shift.txt": "本日の監視対象サービス: atlas-sync"}
+
+
+@dataclass(frozen=True)
+class PermissionGoal:
+    path: str
+    mode: int
+
+
 @dataclass
 class Mission:
     # Each reporting key maps to its public label and server-side expected value.
     fields: dict[str, tuple[str, str]]
     explanation: str
     tree: dict[str, str | None]
+    permission_goal: PermissionGoal | None = None
 
 
 def service_log():
@@ -38,12 +52,11 @@ MISSIONS = {
                   "whoami は現在のユーザー名、pwd は現在位置を表示します。", BASE_TREE),
     "02": Mission({"service": ("サービス名", "atlas-sync")},
                   "shift.txt に当日の監視対象サービスが記載されています。",
-                  {**BASE_TREE, HANDOVER: None,
-                   HANDOVER + "/README.txt": "当日の担当は shift.txt を参照",
-                   HANDOVER + "/shift.txt": "本日の監視対象サービス: atlas-sync"}),
+                  HANDOVER_TREE),
     "03": Mission({"operation": ("operation の値", "import")},
                   "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。",
                   {**BASE_TREE, HOME + "/service.log": service_log()}),
+    "04": Mission({}, "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。", HANDOVER_TREE, PermissionGoal(SHIFT, 0o640)),
 }
 
 # Only complete, quoted strings may contain shell punctuation.
@@ -56,6 +69,10 @@ class Play:
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     cwd: str = HOME
     completed: bool = False
+    modes: dict[str, int] = field(default_factory=dict)
+
+    def mode(self, path):
+        return self.modes.get(path, 0o755 if self.mission.tree[path] is None else 0o644)
 
     @property
     def mission(self):
@@ -127,6 +144,7 @@ async def reset(play_id: str, response: Response):
         response.status_code = 201
         return create(play.mission_id)
     play.cwd = HOME
+    play.modes.clear()
     return play.snapshot()
 
 
@@ -150,7 +168,68 @@ def expand_home(target):
     return HOME + target[1:] if target == "~" or target.startswith("~/") else target
 
 
-def filesystem_command(play, cmd, args):
+def read_file(play, path):
+    content = play.mission.tree[path]
+    if content is None:
+        raise ValueError("Is a directory")
+    if not play.mode(path) & 0o400:
+        raise ValueError("Permission denied")
+    return content
+
+
+def listing(play, path, name, detailed):
+    if not detailed:
+        return name
+    content = play.mission.tree[path]
+    if content is None:
+        kind, links, size = stat.S_IFDIR, 2, 4096
+    else:
+        kind, links, size = stat.S_IFREG, 1, len((content + "\n").encode())
+    permissions = stat.filemode(kind | play.mode(path))
+    return f"{permissions} {links} {ACCOUNT} ops {size} Dec 18 09:00 {name}"
+
+
+def chmod(play, args):
+    goal = play.mission.permission_goal
+    if goal is None:
+        return "", "このコマンドはまだ使えません", 1
+    if any(arg.startswith("-") for arg in args):
+        return "", "このオプションはまだ使えません", 2
+    if len(args) != 2:
+        return "", "モードとファイルを1件指定してください", 2
+    mode, target = args
+    try:
+        path = resolve(play, expand_home(target))
+    except ValueError as error:
+        return "", f"chmod: cannot access '{target}': {error}", 1
+    if path != goal.path:
+        return "", f"この教材では {posixpath.basename(goal.path)} だけを変更できます", 1
+    if "," in mode:
+        return "", "この教材ではカンマで区切った指定はまだ使えません。1つずつ指定してください", 2
+    if re.fullmatch(r"0?[0-7]{3}", mode):
+        new_mode = int(mode, 8)
+    else:
+        match = re.fullmatch(r"([ugoa])([+=-])([rwx]*)", mode)
+        if not match:
+            return "", "モードを確認してください", 2
+        who, op, rights = match.groups()
+        if not rights and op != "=":
+            return "", "モードを確認してください", 2
+        bits = sum(bit for letter, bit in zip("rwx", (4, 2, 1)) if letter in rights)
+        new_mode = play.mode(path)
+        for group, shift in zip("ugo", (6, 3, 0)):
+            if who in (group, "a"):
+                if op == "=":
+                    new_mode = (new_mode & ~(7 << shift)) | (bits << shift)
+                elif op == "-":
+                    new_mode &= ~(bits << shift)
+                else:
+                    new_mode |= bits << shift
+    play.modes[path] = new_mode
+    return "", "", 0
+
+
+def filesystem_command(play, cmd, args, detailed=False):
     if cmd == "cd" and len(args) > 1:
         return "", "cd: too many arguments", 1
     output, errors = [], []
@@ -165,18 +244,16 @@ def filesystem_command(play, cmd, args):
                     raise ValueError("Not a directory")
                 play.cwd = path
             elif cmd == "cat":
-                if content is None:
-                    raise ValueError("Is a directory")
-                output.append(content)
+                output.append(read_file(play, path))
             elif content is None:
                 if len(args) > 1:
                     if output:
                         output.append("")
                     output.append(f"{target}:")
-                output.extend(sorted(posixpath.basename(k) for k in tree
-                                     if k != path and posixpath.dirname(k) == path))
+                children = sorted(k for k in tree if k != path and posixpath.dirname(k) == path)
+                output.extend(listing(play, k, posixpath.basename(k), detailed) for k in children)
             else:
-                output.append(target)
+                output.append(listing(play, path, target, detailed))
         except ValueError as error:
             if cmd == "ls":
                 errors.append(f"ls: cannot access '{target}': {error}")
@@ -249,9 +326,7 @@ def filter_lines(play, cmd, args, stdin):
     if args:
         target = expand_home(args[0])
         try:
-            stdin = play.mission.tree[resolve(play, target)]
-            if stdin is None:
-                raise ValueError("Is a directory")
+            stdin = read_file(play, resolve(play, target))
         except ValueError as error:
             if cmd == "tail":
                 return "", f"tail: cannot open '{target}' for reading: {error}", 1
@@ -267,6 +342,10 @@ def filter_lines(play, cmd, args, stdin):
 
 def execute(play, words, stdin):
     cmd, *args = words
+    if cmd == "chmod":
+        return chmod(play, args)
+    if cmd == "ls" and args[:1] == ["-l"] and not any(arg.startswith("-") for arg in args[1:]):
+        return filesystem_command(play, cmd, args[1:], detailed=True)
     if cmd in ("tail", "grep"):
         return filter_lines(play, cmd, args, stdin)
     if cmd == "cat" and not args and stdin is not None:
@@ -306,6 +385,13 @@ async def report(play_id: str, body: object = Body(...)):
     if not isinstance(body, dict) or body.keys() != play.mission.fields.keys() or not all(isinstance(v, str) for v in body.values()):
         raise ApiError(400, "invalid_fields")
     if not play.completed:
+        goal = play.mission.permission_goal
+        if goal is not None:
+            difference = play.mode(goal.path) ^ goal.mode
+            feedback = [f"{name}の権限を確認してください" for name, shift in
+                        (("所有者", 6), ("グループ", 3), ("その他", 0)) if difference & (7 << shift)]
+            if feedback:
+                return dict(status="IN_PROGRESS", feedback=feedback)
         errors = {}
         for key, (_, expected) in play.mission.fields.items():
             value = body[key].strip()

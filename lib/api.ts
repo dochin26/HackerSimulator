@@ -33,3 +33,8 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     throw new Error("通信に失敗しました。もう一度お試しください。");
   return response.json();
 }
+
+export type ReportResult =
+  | { status: "COMPLETED"; explanation: string }
+  | { status: "IN_PROGRESS"; fieldErrors: Record<string, string> }
+  | { status: "IN_PROGRESS"; feedback: string[] };

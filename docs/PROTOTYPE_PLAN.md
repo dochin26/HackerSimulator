@@ -38,7 +38,9 @@ type Completed = { status: "COMPLETED"; explanation: string }
 type Play = { playId: string; missionId: string; cwd: string; prompt: string; fields: ReportField[] }
   & ({ status: "IN_PROGRESS"; explanation?: never } | Completed)
 type CommandResult = { stdout: string; stderr: string; exitCode: number; cwd: string; prompt: string }
-type ReportResult = Completed | { status: "IN_PROGRESS"; fieldErrors: Record<string, string> }
+type ReportResult = Completed
+  | { status: "IN_PROGRESS"; fieldErrors: Record<string, string> }
+  | { status: "IN_PROGRESS"; feedback: string[] } // 任務04の状態判定
 type ApiError = { error: "invalid_fields" | "play_completed" | "mission_not_found" | "play_not_found" }
 ```
 

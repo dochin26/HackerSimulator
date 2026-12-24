@@ -999,5 +999,141 @@
         }
       }
     }
+  ],
+  "mission-04": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays",
+        "body": {
+          "missionId": "04"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "playId": "{playId}",
+          "missionId": "04",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$",
+          "fields": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/reports",
+        "body": {
+          "mode": "640"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_fields"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/reports",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "IN_PROGRESS",
+          "feedback": [
+            "その他の権限を確認してください"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/commands",
+        "body": {
+          "input": "chmod o= handover/shift.txt"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stdout": "",
+          "stderr": "",
+          "exitCode": 0,
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/reports",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/reports",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "status": "COMPLETED",
+          "explanation": "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/plays/{playId}"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "playId": "{playId}",
+          "missionId": "04",
+          "status": "COMPLETED",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$",
+          "fields": [],
+          "explanation": "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/plays/{playId}/reset",
+        "body": {}
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "playId": "{newPlayId}",
+          "missionId": "04",
+          "status": "IN_PROGRESS",
+          "cwd": "/home/trainee",
+          "prompt": "trainee@ops-lab:~$",
+          "fields": []
+        }
+      }
+    }
   ]
 }

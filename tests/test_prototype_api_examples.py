@@ -54,6 +54,9 @@ class ContractExamples(unittest.TestCase):
                             state.update(body)
                         else:
                             self.assertEqual(body["status"], "IN_PROGRESS")
+                            if not keys:
+                                self.assertTrue(body["feedback"])
+                                continue
                             self.assertTrue(body["fieldErrors"])
                             self.assertTrue(set(body["fieldErrors"]) <= keys)
                     elif path[-1] == "commands":

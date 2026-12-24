@@ -4,7 +4,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import Frame from "../../components/Frame";
-import { api, Play, MissingPlay, CommandResult } from "../../lib/api";
+import {
+  api,
+  Play,
+  MissingPlay,
+  CommandResult,
+  ReportResult,
+} from "../../lib/api";
 
 const Console = dynamic(() => import("../../components/Console"), {
   ssr: false,
@@ -27,6 +33,7 @@ function Mission({ id }: { id: string }) {
   const [play, setPlay] = useState<Play>();
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -107,12 +114,9 @@ function Mission({ id }: { id: string }) {
                   const answers = Object.fromEntries(
                     play.fields.map((f) => [f.key, values[f.key] || ""]),
                   );
-                  const r = await api<{
-                    status: string;
-                    explanation?: string;
-                    fieldErrors?: Record<string, string>;
-                  }>(path + "/reports", answers);
-                  setErrors(r.fieldErrors || {});
+                  const r = await api<ReportResult>(path + "/reports", answers);
+                  setErrors("fieldErrors" in r ? r.fieldErrors : {});
+                  setFeedback("feedback" in r ? r.feedback : []);
                   if (r.status === "COMPLETED") {
                     localStorage.removeItem(draftKey);
                     setPlay({
@@ -139,7 +143,16 @@ function Mission({ id }: { id: string }) {
                   {errors[f.key] && <em>{errors[f.key]}</em>}
                 </label>
               ))}
-              <button disabled={busy}>報告する</button>
+              {feedback.length > 0 && (
+                <ul role="status">
+                  {feedback.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              )}
+              <button disabled={busy}>
+                {play.fields.length ? "報告する" : "修正結果を確認する"}
+              </button>
             </form>
           )}
         </section>
@@ -197,6 +210,7 @@ function Mission({ id }: { id: string }) {
               setPlay(fresh);
               setValues({});
               setErrors({});
+              setFeedback([]);
               setHintCount(0);
               setGeneration(generation + 1);
             })

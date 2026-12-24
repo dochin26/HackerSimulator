@@ -23,12 +23,19 @@ HANDOVER_TREE = {**BASE_TREE, HANDOVER: None,
                    HANDOVER + "/shift.txt": "本日の監視対象サービス: atlas-sync"}
 
 
+@dataclass(frozen=True)
+class PermissionGoal:
+    path: str
+    mode: int
+
+
 @dataclass
 class Mission:
     # Each reporting key maps to its public label and server-side expected value.
     fields: dict[str, tuple[str, str]]
     explanation: str
     tree: dict[str, str | None]
+    permission_goal: PermissionGoal | None = None
 
 
 def service_log():
@@ -49,7 +56,7 @@ MISSIONS = {
     "03": Mission({"operation": ("operation の値", "import")},
                   "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。",
                   {**BASE_TREE, HOME + "/service.log": service_log()}),
-    "04": Mission({}, "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。", HANDOVER_TREE),
+    "04": Mission({}, "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。", HANDOVER_TREE, PermissionGoal(SHIFT, 0o640)),
 }
 
 # Only complete, quoted strings may contain shell punctuation.
@@ -183,6 +190,9 @@ def listing(play, path, name, detailed):
 
 
 def chmod(play, args):
+    goal = play.mission.permission_goal
+    if goal is None:
+        return "", "このコマンドはまだ使えません", 1
     if any(arg.startswith("-") for arg in args):
         return "", "このオプションはまだ使えません", 2
     if len(args) != 2:
@@ -191,9 +201,9 @@ def chmod(play, args):
     try:
         path = resolve(play, expand_home(target))
     except ValueError as error:
-        return "", f"chmod: {target}: {error}", 1
-    if path != SHIFT:
-        return "", "この教材では shift.txt だけを変更できます", 1
+        return "", f"chmod: cannot access '{target}': {error}", 1
+    if path != goal.path:
+        return "", f"この教材では {posixpath.basename(goal.path)} だけを変更できます", 1
     if "," in mode:
         return "", "この教材ではカンマで区切った指定はまだ使えません。1つずつ指定してください", 2
     if re.fullmatch(r"0?[0-7]{3}", mode):
@@ -210,8 +220,8 @@ def chmod(play, args):
         for group, shift in zip("ugo", (6, 3, 0)):
             if who in (group, "a"):
                 if op == "=":
-                    new_mode &= ~(7 << shift)
-                if op == "-":
+                    new_mode = (new_mode & ~(7 << shift)) | (bits << shift)
+                elif op == "-":
                     new_mode &= ~(bits << shift)
                 else:
                     new_mode |= bits << shift
@@ -332,7 +342,7 @@ def filter_lines(play, cmd, args, stdin):
 
 def execute(play, words, stdin):
     cmd, *args = words
-    if cmd == "chmod" and play.mission_id == "04":
+    if cmd == "chmod":
         return chmod(play, args)
     if cmd == "ls" and args[:1] == ["-l"] and not any(arg.startswith("-") for arg in args[1:]):
         return filesystem_command(play, cmd, args[1:], detailed=True)
@@ -375,8 +385,9 @@ async def report(play_id: str, body: object = Body(...)):
     if not isinstance(body, dict) or body.keys() != play.mission.fields.keys() or not all(isinstance(v, str) for v in body.values()):
         raise ApiError(400, "invalid_fields")
     if not play.completed:
-        if play.mission_id == "04":
-            difference = play.mode(SHIFT) ^ 0o640
+        goal = play.mission.permission_goal
+        if goal is not None:
+            difference = play.mode(goal.path) ^ goal.mode
             feedback = [f"{name}の権限を確認してください" for name, shift in
                         (("所有者", 6), ("グループ", 3), ("その他", 0)) if difference & (7 << shift)]
             if feedback:

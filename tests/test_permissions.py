@@ -5,6 +5,18 @@ from backend.app import app, run, Play, SHIFT
 
 
 class Permissions(unittest.TestCase):
+    def test_chmod_availability_and_diagnostics(self):
+        for mission in ("01", "02", "03"):
+            self.assertEqual(run(Play(mission), "chmod 600 missing"), ("", "このコマンドはまだ使えません", 1))
+        self.assertEqual(run(Play("04"), "chmod 600 missing"),
+                         ("", "chmod: cannot access 'missing': No such file or directory", 1))
+
+    def test_symbolic_edits_preserve_other_groups(self):
+        play = Play("04")
+        for mode, expected in (("a+x", 0o755), ("u=rw", 0o655), ("g-x", 0o645), ("o=", 0o640)):
+            self.assertEqual(run(play, f"chmod {mode} {SHIFT}"), ("", "", 0))
+            self.assertEqual(play.mode(SHIFT), expected)
+
     def test_listing_and_read_access(self):
         play = Play("04")
         lines = "-rw-r--r-- 1 trainee ops 39 Dec 18 09:00 README.txt\n-rw-r--r-- 1 trainee ops 46 Dec 18 09:00 shift.txt"

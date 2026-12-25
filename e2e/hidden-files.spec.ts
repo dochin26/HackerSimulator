@@ -19,6 +19,8 @@ for (const search of ["ls -a handover", "find handover -name '.*'"]) {
     expect(evidence).toContain("今夜の担当班: ");
     await page.getByLabel("今夜の担当班").fill(evidence.split(": ")[1].trim());
     await page.getByRole("button", { name: "報告する" }).click();
-    await expect(page.getByText("任務完了")).toBeVisible();
+    const result = page.getByRole("status").filter({ hasText: "任務完了" });
+    await expect(result).toContainText("ls -a handover");
+    await expect(result).toContainText("find handover -name '.*'");
   });
 }

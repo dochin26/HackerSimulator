@@ -91,7 +91,7 @@
         "method": "POST",
         "path": "/plays/{playId}/commands",
         "body": {
-          "input": "ls -la"
+          "input": "ls -z"
         }
       },
       "response": {

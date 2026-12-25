@@ -1,4 +1,5 @@
 """Single-process, in-memory Ubuntu training environment for training missions."""
+from fnmatch import fnmatchcase
 import posixpath
 import re
 import secrets
@@ -57,10 +58,15 @@ MISSIONS = {
                   "引き継ぎ後の ERROR は09:00:12の1行で、operation の値は import です。",
                   {**BASE_TREE, HOME + "/service.log": service_log()}),
     "04": Mission({}, "shift.txt は所有者が読み書き、グループは読み取り、その他はアクセス不可になりました。", HANDOVER_TREE, PermissionGoal(SHIFT, 0o640)),
+    "05": Mission({"team": ("今夜の担当班", "ops-b2")},
+                  "先頭のドットは通常の一覧で省略されます。ファイル名が分かれば cat で直接読めます。",
+                  {**BASE_TREE, HANDOVER: None,
+                   HANDOVER + "/README.txt": "昼の担当班は day-ops。夜勤の当番表は、名前がドットで始まるファイルに保存しています。",
+                   HANDOVER + "/.current-shift": "今夜の担当班: ops-b2"}),
 }
 
 # Only complete, quoted strings may contain shell punctuation.
-TOKEN = re.compile(r"""(?:[^\s'"\\$;&|`<>()]+|'[^']*'|"[^"]*")+|[ \t]+""")
+TOKEN = re.compile(r"""(?:[^\s'"\\$;&|`<>()*?]+|'[^']*'|"[^"]*")+|[ \t]+""")
 
 
 @dataclass
@@ -229,7 +235,37 @@ def chmod(play, args):
     return "", "", 0
 
 
-def filesystem_command(play, cmd, args, detailed=False):
+def children(tree, directory):
+    return sorted(path for path in tree if path != directory and posixpath.dirname(path) == directory)
+
+
+def find_command(play, args):
+    if len(args) not in (1, 3) or args[0].startswith("-") or (len(args) == 3 and args[1] != "-name"):
+        return "", "find 開始ディレクトリ または find 開始ディレクトリ -name パターン を指定してください", 2
+    target = expand_home(args[0])
+    try:
+        start = resolve(play, target)
+    except ValueError as error:
+        return "", f"find: {target}: {error}", 1
+    tree = play.mission.tree
+    if tree[start] is not None:
+        return "", f"find: {target}: Not a directory", 1
+    pattern = args[2].replace("[", "[[]") if len(args) == 3 else "*"
+    output = []
+
+    def visit(path, display):
+        name = posixpath.basename(display.rstrip("/")) or "/"
+        if fnmatchcase(name, pattern):
+            output.append(display)
+        if tree[path] is None:
+            for child in children(tree, path):
+                visit(child, posixpath.join(display, posixpath.basename(child)))
+
+    visit(start, target)
+    return "\n".join(output), "", 0
+
+
+def filesystem_command(play, cmd, args, detailed=False, show_all=False):
     if cmd == "cd" and len(args) > 1:
         return "", "cd: too many arguments", 1
     output, errors = [], []
@@ -250,8 +286,13 @@ def filesystem_command(play, cmd, args, detailed=False):
                     if output:
                         output.append("")
                     output.append(f"{target}:")
-                children = sorted(k for k in tree if k != path and posixpath.dirname(k) == path)
-                output.extend(listing(play, k, posixpath.basename(k), detailed) for k in children)
+                if show_all:
+                    output.append(listing(play, path, ".", detailed))
+                    output.append(listing(play, posixpath.dirname(path), "..", detailed))
+                for child in children(tree, path):
+                    name = posixpath.basename(child)
+                    if show_all or not name.startswith("."):
+                        output.append(listing(play, child, name, detailed))
             else:
                 output.append(listing(play, path, target, detailed))
         except ValueError as error:
@@ -278,6 +319,8 @@ def run(play, line):
             pos += 1
             start = pos
             continue
+        if line[pos] in "*?":
+            return "", "引用符の外の * や ? はこの教材ではまだ使えません", 2
         match = TOKEN.match(line, pos)
         if not match:
             return "", "未対応の構文です", 2
@@ -344,21 +387,32 @@ def execute(play, words, stdin):
     cmd, *args = words
     if cmd == "chmod":
         return chmod(play, args)
-    if cmd == "ls" and args[:1] == ["-l"] and not any(arg.startswith("-") for arg in args[1:]):
-        return filesystem_command(play, cmd, args[1:], detailed=True)
+    if cmd == "find":
+        return find_command(play, args)
+    if cmd == "ls":
+        options = set()
+        targets = []
+        for arg in args:
+            if arg.startswith("-"):
+                if not re.fullmatch(r"-[al]+", arg):
+                    return "", "このオプションはまだ使えません", 2
+                options.update(arg[1:])
+            else:
+                targets.append(arg)
+        return filesystem_command(play, cmd, targets, detailed="l" in options, show_all="a" in options)
     if cmd in ("tail", "grep"):
         return filter_lines(play, cmd, args, stdin)
     if cmd == "cat" and not args and stdin is not None:
         return stdin, "", 0
     if cmd in ("pwd", "whoami") and not args:
         return (play.cwd if cmd == "pwd" else ACCOUNT), "", 0
-    if cmd in ("cd", "ls", "cat", "pwd", "whoami") and any(a.startswith("-") for a in args):
+    if cmd in ("cd", "cat", "pwd", "whoami") and any(a.startswith("-") for a in args):
         return "", "このオプションはまだ使えません", 2
     if cmd == "pwd":
         return play.cwd, "", 0
     if cmd == "whoami":
         return "", f"whoami: extra operand '{args[0]}'", 1
-    if cmd in ("cd", "ls", "cat") and (cmd != "cat" or args):
+    if cmd in ("cd", "cat") and (cmd != "cat" or args):
         return filesystem_command(play, cmd, args)
     if cmd == "cat" and not args:
         return "", "ファイルまたはパイプ入力を指定してください", 1
